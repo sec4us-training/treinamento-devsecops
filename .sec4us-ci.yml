@@ -118,6 +118,7 @@ variables:
 
 # --------------------------------------------------------------- pipeline
 stages:
+  - powerstate
   - network
   - proxy
   - prepare
@@ -129,6 +130,19 @@ stages:
   - finish
   - snapshot
   - shutdown
+
+poweron:
+  stage: powerstate
+  runs-on: [devsecops, runner2]
+  retries: 2
+  force: true
+  steps:
+    # Garante a maquina ligada (idempotente: se ja estiver ligada e com o
+    # VMware Tools no ar, nao faz nada). Forma curta: `poweron:` usa o padrao
+    # (liga e espera o Tools). `poweron: 0` so liga e segue, sem esperar.
+    - name: Certificar que esta ligada
+      poweron:
+        timeout: 900      # segundos esperando o VMware Tools (0 = nao espera)
 
 # --- rede + IP fixo (antes de qualquer outra coisa) --------------------------
 # A VM nasce na rede do template, com o endereço que o provisionamento deu. Este
@@ -152,6 +166,7 @@ stages:
 lab-network:
   stage: network
   runs-on: devsecops
+  needs: powerstate
   retries: 2
   delay: 30
   steps:
@@ -220,6 +235,7 @@ lab-network:
 lab-network-win:
   stage: network
   runs-on: runner2
+  needs: powerstate
   retries: 2
   delay: 30
   steps:
