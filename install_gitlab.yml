@@ -35,6 +35,11 @@
               try_files $uri $uri/ $uri/404 =404;
 
               location / {
+                  # Laboratorio usa certificado self-signed. O GitLab emite
+                  # Strict-Transport-Security, e com HSTS o navegador bloqueia
+                  # a excecao do certificado. Removemos o header no proxy.
+                  proxy_hide_header     Strict-Transport-Security;
+
                   proxy_ssl_verify      off;
                   proxy_set_header      Host                $host;
                   proxy_set_header      X-Real-IP           $remote_addr;
