@@ -166,6 +166,9 @@
     # ------------------------------------------------------------------
     # Sonar | webhook -> Jenkins (required for waitForQualityGate)
     # ------------------------------------------------------------------
+    # SonarQube pode responder 404 em /api/webhooks/* durante o boot do
+    # backend web (nginx ja no ar, mas a aplicacao ainda inicializando).
+    # Por isso aceitamos 404 transitorio e repetimos ate obter 200.
     - name: Sonar | List existing webhooks (global)
       ansible.builtin.uri:
         url: "https://{{ sonar_host }}/api/webhooks/list"
@@ -174,9 +177,12 @@
         password: "{{ sonar_admin_password }}"
         force_basic_auth: true
         return_content: true
-        status_code: [200]
+        status_code: [200, 404]
         validate_certs: false
       register: sonar_webhooks_list
+      retries: 30
+      delay: 5
+      until: sonar_webhooks_list.status == 200
 
     - name: Sonar | Find webhook matching Jenkins URL
       ansible.builtin.set_fact:
@@ -201,6 +207,28 @@
         validate_certs: false
       loop: "{{ sonar_jenkins_webhook_existing[1:] }}"
       when: (sonar_jenkins_webhook_existing | length) > 1
+
+    # O webhook aponta para o Jenkins do lab, que (dentro do container do
+    # Sonar) resolve via host-gateway para um endereco site-local/privado.
+    # A validacao anti-SSRF do SonarQube bloqueia esses destinos com HTTP 400
+    # ("loopback, wildcard, link-local, site-local ... are not allowed").
+    # Desligamos a validacao local de webhooks (sonar.validateWebhooks) para
+    # permitir a callback interna. Aplica-se a toda a instancia e vale de
+    # imediato (nao exige restart). Aceitavel neste ambiente de laboratorio.
+    - name: Sonar | Disable local webhook validation (allow internal lab URLs)
+      ansible.builtin.uri:
+        url: "https://{{ sonar_host }}/api/settings/set"
+        method: POST
+        user: "{{ sonar_admin_username }}"
+        password: "{{ sonar_admin_password }}"
+        force_basic_auth: true
+        body_format: form-urlencoded
+        body:
+          key: "sonar.validateWebhooks"
+          value: "false"
+        status_code: [200, 204]
+        validate_certs: false
+      when: (sonar_jenkins_webhook_existing | length) == 0
 
     - name: Sonar | Create Jenkins webhook (if missing)
       ansible.builtin.uri:
